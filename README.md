@@ -52,6 +52,7 @@ vim.g.nvim_agda_settings = {
   diagnostics = "all",               -- "all", "structured" or "none" (see Diagnostics)
   diagnostic_severity = { UnsolvedMeta = "hint" },  -- (see Diagnostics)
   debug_p = true,                    -- print debug messages
+  claude = { enable = true },  -- off by default (see Filling goals with Claude)
 }
 ```
 or in Vimscript, `let g:nvim_agda_settings = {'agda': '/usr/local/bin/agda'}`.
@@ -104,6 +105,7 @@ The keys are `<LocalLeader>` mappings (`\` by default) in Agda buffers.
 | m | `:AgdaElaborateGive` | Elaborate and give: fill the goal with its content, checked and simplified (e.g. `not tt` becomes `ff`) |
 | c | `:AgdaMakeCase` | Case split on the variables in the goal |
 | a | `:AgdaAuto` | Search for a solution of the goal (or of all goals in the file) |
+| k1, k2 | `:AgdaClaude` | Fill the goal with Claude, using Haiku (`k1`) or Sonnet (`k2`); off until enabled, see [Filling goals with Claude](#filling-goals-with-claude) |
 | s | `:AgdaSolve` | Solve the constraints of the goal (or of all goals in the file) |
 | h | `:AgdaHelperFun` | Show the type of a helper function for the goal's content (also copied to the clipboard) |
 | o | `:AgdaModuleContents` | Show the contents of a module |
@@ -132,6 +134,26 @@ compute work in the scope at the top level of the file, as in the Emacs
 mode: names that a nested module opens or imports are not in scope
 there.  To ask in the scope of a place inside a module, put a goal (`?`)
 there and use the command in the goal.
+
+### Filling goals with Claude
+`\k1` (Haiku, fast) and `\k2` (Sonnet, better at harder goals) in a goal
+ask Claude to fill it, for the goals that `\a` and `\r` do not solve.
+This is off until you turn it on with `claude = { enable = true }` in the
+settings, as it runs the [`claude`](https://claude.com/claude-code)
+command, which sends the file to Anthropic, and may add imports to the
+file.
+
+Claude gets the source, the goal's type and context, and the lemmas of
+the file's libraries (such as the standard library) that fit the goal.  It
+answers with candidate expressions, which may name modules to import
+(`+-comm` from `Data.Nat.Properties`); the plugin tries them in Agda, one
+at a time, and the first that Agda accepts fills the goal (with its
+imports), so nothing wrong is ever put in the file.  If none fits, Claude
+gets Agda's errors and the tools of the agda-mcp server for a second
+round.  The command again, while it works, cancels it.
+
+See [doc/claude.md](doc/claude.md) for how the lemmas and imports work,
+what it costs and all the settings.
 
 ### Normalisation and modes
 A number between `<LocalLeader>` and the key chooses how far Agda

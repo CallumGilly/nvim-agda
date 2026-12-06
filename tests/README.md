@@ -37,6 +37,15 @@ Transcripts depend on the Agda version that recorded them (stored in
 the `agda` field).  After changing a test, run `make record` and review
 the diff.
 
+The Claude tests with libraries (`tests/test_claude_interaction.lua`) use
+`h.use_mini_library()` (`tests/fixtures/lib`, a small library with modules
+named like the standard library's, as the only library) or
+`h.use_no_library()`, so that they do not depend on the libraries of the
+user; the tests at the end of that file and in
+`tests/test_library.lua` that use the standard library are skipped when
+there is none, and the first are not recorded: they run only with
+`make test-live` (`h.skip_unless_live()`).
+
 A few transcripts are edited by hand to simulate output that Agda does
 not produce on demand (for example `non_json_output.json`).  Their tests
 use `h.skip_unless_replay()`, so they are never re-recorded.

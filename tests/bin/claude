@@ -1,0 +1,14 @@
+#!/bin/sh
+# Stand-in for the claude command, used as `claude` in the plugin
+# settings by tests/test_claude.lua.  Call number N (counted in
+# $AGDA_TEST_DIR/claude-args.log) logs its prompt in claude-prompt-N,
+# waits for $(cat claude-sleep-N) seconds if that file exists, and
+# prints the file claude-out-N (stream-json lines).
+d=$AGDA_TEST_DIR
+echo "$*" >> "$d/claude-args.log"
+n=$(wc -l < "$d/claude-args.log" | tr -d ' ')
+cat > "$d/claude-prompt-$n"
+if [ -f "$d/claude-sleep-$n" ]; then
+    sleep "$(cat "$d/claude-sleep-$n")"
+fi
+cat "$d/claude-out-$n"

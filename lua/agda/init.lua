@@ -4,6 +4,8 @@ local haskell = require('agda.haskell')
 local constraint = require('agda.constraint')
 local diag = require('agda.diagnostics')
 local messages = require('agda.msg')
+local claude = require('agda.claude')
+local fill = require('agda.fill')
 
 local M = {}
 -- The version of the plugin (https://semver.org): the last release, as
@@ -63,6 +65,9 @@ local error_count = 0
 local agda_status = {}
 local pending = 0
 local load_state = nil
+
+-- The requests to fill a goal with Claude (see `agda_claude`).
+local filler = nil
 
 -- The scope of the last why-in-scope command ("at the top level" or "in
 -- goal ?n"), for the header of the answer, which does not say.
@@ -275,6 +280,7 @@ function M.setup(config)
         warning("the setting diagnostics must be \"all\", \"structured\" or \"none\", not "
                 .. vim.inspect(d))
     end
+    if config.claude then claude.configure(config.claude) end
     local problem
     diag_severities, problem = diag.severities(config.diagnostic_severity)
     if problem then warning(problem) end
@@ -298,7 +304,11 @@ local refine_modes = {"True"}
 -- gets the file, the value that the number selects (or nil) and the goal
 -- (nil for the goal at the cursor).  `modes` are the values that the
 -- numbers select, `mode` a number that the command always uses, and
--- `goal` means that the mapping works in the window that edits a goal.
+-- `goal` means that the mapping works in the window that edits a goal, and
+-- `enabled` (a function) tells whether the command is available.
+-- The models of `\k1` and `\k2`, which fill a goal with Claude (see
+-- `agda_claude`); their numbers come after the key.
+local claude_models = {1, 2}
 local commands = {
     {"AgdaStart",           nil,  "agda_start"},
     {"AgdaStop",            nil,  "agda_stop"},
@@ -314,6 +324,8 @@ local commands = {
     {"AgdaMakeCase",        "c",  "agda_make_case",          goal = true},
     {"AgdaCompute",         "n",  "agda_compute",            modes = compute_modes, goal = true},
     {"AgdaAuto",            "a",  "agda_auto",               modes = rewrites, goal = true},
+    {"AgdaClaude",          "k",  "agda_claude",             modes = claude_models, suffix = true, goal = true,
+                            enabled = function () return claude.settings.enable end},
     {"AgdaSolve",           "s",  "agda_solve",              modes = rewrites, goal = true},
     {"AgdaHelperFun",       "h",  "agda_helper_fun",         modes = rewrites, goal = true},
     {"AgdaModuleContents",  "o",  "agda_module_contents",    modes = rewrites},
@@ -333,6 +345,10 @@ local commands = {
 
 -- Run command `c` with the number `n` (nil for none) on goal `id` (nil
 -- for the goal at the cursor).
+local function enabled(c)
+    return c.enabled == nil or c.enabled()
+end
+
 local function run_command(c, n, id)
     n = c.mode or n
     local value = nil
@@ -352,8 +368,14 @@ local function map_command(buf, c, id)
         vim.keymap.set("n", "<LocalLeader>" .. lhs, function () run_command(c, n, id) end,
                        {buffer = buf, nowait = true, silent = true, desc = c[1]})
     end
-    map(c[2])
-    if c.mode == nil then
+    if c.suffix then
+        for n = 1, #c.modes do
+            map(c[2] .. n, n)
+        end
+    else
+        map(c[2])
+    end
+    if c.mode == nil and not c.suffix then
         for n = 1, #(c.modes or {}) do
             map(n .. c[2], n)
         end
@@ -365,11 +387,18 @@ end
 -- instance of this module replaces them.
 function M.define_commands()
     for _, c in ipairs(commands) do
-        vim.api.nvim_buf_create_user_command(main_buf, c[1], function (a)
-            run_command(c, a.args ~= "" and (tonumber(a.args) or -1) or nil)
-        end, {nargs = (c.modes and not c.mode) and "?" or 0})
-        if c[2] ~= nil then
-            map_command(main_buf, c)
+        if enabled(c) then
+            vim.api.nvim_buf_create_user_command(main_buf, c[1], function (a)
+                run_command(c, a.args ~= "" and (tonumber(a.args) or -1) or nil)
+            end, {nargs = (c.modes and not c.mode) and "?" or 0})
+            if c[2] ~= nil then
+                map_command(main_buf, c)
+            end
+        else
+            -- Say how to turn it on, rather than that there is no command.
+            vim.api.nvim_buf_create_user_command(main_buf, c[1], function ()
+                warning(c[1] .. " is turned off, see the README (claude = { enable = true })")
+            end, {nargs = "*"})
         end
     end
 end
@@ -393,7 +422,7 @@ local function mk_prompt_window(file, goal)
 
     -- The goal commands work on this goal, with the content of the window.
     for _, c in ipairs(commands) do
-        if c.goal then
+        if c.goal and enabled(c) then
             map_command(pbuf, c, goal[1])
         end
     end
@@ -804,6 +833,8 @@ local function handle_displayinfo(msg)
     if (inf.kind == "Error") then
         -- Latest versions of Agda changed the interface.
         local text = inf.message or inf["error"].message
+        -- A candidate of Claude that does not fit the goal.
+        if filler.on_error(text) then return end
         -- If a goal command is waiting for a reload, the reload failed.
         -- Agda sends no interaction points then, so drop the command.
         -- Otherwise, if the prompt window is open, the error message (most
@@ -994,6 +1025,7 @@ local function handle_displayinfo(msg)
             end
             p = add_sep(p, "Don't know how to show " .. g.kind)
         end
+        if g.kind == "GoalType" and filler.on_goal_type(p) then return end
         -- We assume that GoalSpecific things always have a location
         mk_window(p, Loc:new(ip.range[1].start.line, ip.range[1].start.col))
     else
@@ -1148,6 +1180,7 @@ local function handle_give(msg)
     -- `giveResult` is always {str = ...}, never {paren = ...} (see
     -- "Ranges" in doc/emacs-mode.md).
     replace_goal(msg.interactionPoint.id, msg.giveResult.str)
+    filler.on_give(msg.interactionPoint.id, msg.giveResult.str)
 end
 
 -- The byte column in `line` where the clause of an extended lambda
@@ -1447,6 +1480,7 @@ end
 
 -- Stop Agda if it is running.
 function M.agda_stop()
+    filler.stop()
     local job = agda_job
     if job ~= nil then
         -- Reset first, so that on_event ignores the exit.
@@ -1772,6 +1806,34 @@ function M.agda_auto(file, rewrite, id)
     end, function ()
         agda_feed(file, "(" .. table.concat(vim.list_extend({"Cmd_autoAll"}, args), " ") .. ")")
     end)
+end
+
+------ Claude ------
+
+-- The request to fill a goal with Claude: the state of the session that
+-- it needs is given to fill.lua here.
+filler = fill.new({
+    buf = function () return main_buf end,
+    goals = function () return goals end,
+    feed = agda_feed,
+    goal_cmd = goal_cmd,
+    load = M.agda_load,
+    after_load = function (f) sfunc, sargs = f, {} end,
+    drop_after_load = function () sfunc, sargs = nil, nil end,
+    loading = function () return load_state == "loading" end,
+    goal_command = goal_command,
+    hint = get_trimmed_content,
+    reset_prompt = reset_prompt,
+    separator = SEP,
+    say = display,
+    warn = warning,
+    fail = show_error,
+})
+
+-- Fill the goal with Claude: `n` selects the model (1 and 2 in
+-- `claude.settings.models`).  See fill.lua.
+function M.agda_claude(file, n, id)
+    filler.start(file, n, id)
 end
 
 -- Solve the constraints in the goal, or in all goals outside goals.

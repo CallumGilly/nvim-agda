@@ -50,6 +50,20 @@ are listed here.  Changes go under "Unreleased" until
 
 ### Added
 
+- `\k1` and `\k2` (`:AgdaClaude 1` and `2`) fill the goal with Claude
+  (Haiku or Sonnet): candidates from one fast call are tried in Agda, and
+  if none fits, Claude explores with the agda-mcp tools.  The progress is
+  shown at the goal.  It is off until `claude = { enable = true }` is in
+  the settings.  See "Filling goals with Claude" in the README and
+  doc/claude.md.
+  Claude is also given the lemmas of the file's libraries (the standard
+  library, ...) that fit the goal, and a candidate may import modules
+  (`{"expr": ..., "import": [...]}`), which the plugin adds to the
+  imports of the file, or to a `using` list, for the trial (the file is
+  saved and reloaded) and keeps if the candidate fits.  The plugin also
+  looks up the modules of names that Agda says are not in scope.  Settings
+  `enable`, `library`, `library_limit`, `imports`, `effort`,
+  `agent_max_turns` and `max_source_bytes`.
 - The README shows how to install the plugin with lazy.nvim (#12).
 - `\''`, `\'''` and `\''''` insert the double, triple and quadruple
   primes ″ ‴ ⁗ (`\'` is ′).

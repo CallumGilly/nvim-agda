@@ -220,6 +220,60 @@ function M.skip_unless_replay()
     return false
 end
 
+-- The libraries of Agda and the plugin come from AGDA_DIR.  Tests that
+-- use libraries set it (and `M.finish` puts it back), so that they do not
+-- depend on the libraries of the user.
+local real_agda_dir = vim.env.AGDA_DIR
+
+-- Use the directory `dir` (with `libraries` and `defaults`) as AGDA_DIR.
+function M.use_agda_dir(dir)
+    vim.fn.mkdir(dir, "p")
+    vim.env.AGDA_DIR = dir
+end
+
+-- Use no library at all (in the directory of the test).
+function M.use_no_library()
+    M.use_agda_dir(M.ctx.dir .. "/agda-dir")
+end
+
+-- Use the library tests/fixtures/lib (modules named like the standard
+-- library's, in a library of its own) as the only library.
+function M.use_mini_library()
+    local dir = M.ctx.dir
+    vim.fn.system({ "cp", "-R", t.root .. "/tests/fixtures/lib", dir .. "/lib" })
+    M.use_agda_dir(dir .. "/agda-dir")
+    vim.fn.writefile({ dir .. "/lib/mini.agda-lib" }, dir .. "/agda-dir/libraries")
+    vim.fn.writefile({ "mini" }, dir .. "/agda-dir/defaults")
+end
+
+-- Run `fn(dir)` with a temporary directory that has the files of `files`
+-- (name -> text, with DIR for the directory) and uses its `agda`
+-- subdirectory as AGDA_DIR.
+function M.with_agda_dir(files, fn)
+    local dir = vim.fn.tempname()
+    vim.fn.mkdir(dir, "p")
+    for name, text in pairs(files) do
+        vim.fn.mkdir(vim.fs.dirname(dir .. "/" .. name), "p")
+        vim.fn.writefile(vim.split(text:gsub("DIR", dir), "\n"), dir .. "/" .. name)
+    end
+    local old = vim.env.AGDA_DIR
+    vim.env.AGDA_DIR = dir .. "/agda"
+    local ok, err = pcall(fn, dir)
+    vim.env.AGDA_DIR = old
+    if not ok then error(err, 0) end
+end
+
+-- For tests that need the real Agda and the files of the user (they are
+-- not recorded, as the transcripts would depend on them): returns true
+-- (and reports the skip) unless running live.
+function M.skip_unless_live()
+    if mode ~= "live" then
+        io.stdout:write("     (live only, skipped)\n")
+        return true
+    end
+    return false
+end
+
 -- Make vim.fn.input return `answer` (and record the prompt and the
 -- text it was given).
 function M.stub_input(answer)
@@ -277,6 +331,7 @@ end
 function M.finish()
     local ctx = M.ctx
     M.ctx = nil
+    vim.env.AGDA_DIR = real_agda_dir
     vim.fn.input = real_input
 
     for _, buf in ipairs(vim.api.nvim_list_bufs()) do
