@@ -101,6 +101,9 @@ local pmin_width = 25
 -- Whether to print debug information
 local debug_p = false
 
+-- Whether Auto outside a goal searches all goals in the file.
+local auto_all = true
+
 -- Highlighting namespace.
 local hl_ns = vim.api.nvim_create_namespace("agda-hl-ns")
 -- The extmarks in `hl_ns` by the range they highlight ("start-end"
@@ -270,6 +273,7 @@ function M.setup(config)
     if config.agda then   agda_bin = config.agda  end
     if config.agda_args then agda_args = config.agda_args end
     if config.debug_p then debug_p = config.debug_p end
+    if config.auto_all ~= nil then auto_all = config.auto_all end
     local d = config.diagnostics
     if d == true or d == false then
         d = d and "all" or "none"
@@ -1803,9 +1807,9 @@ function M.agda_auto(file, rewrite, id)
     local args = version_at_least(2, 7) and {rewrite or "AsIs"} or {}
     goal_command(file, id, "auto", function (id)
         agda_feed(file, goal_cmd("Cmd_autoOne", args, id, get_trimmed_content(id)))
-    end, function ()
+    end, auto_all and function ()
         agda_feed(file, "(" .. table.concat(vim.list_extend({"Cmd_autoAll"}, args), " ") .. ")")
-    end)
+    end or nil)
 end
 
 ------ Claude ------

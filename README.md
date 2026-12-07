@@ -53,6 +53,7 @@ vim.g.nvim_agda_settings = {
   diagnostic_severity = { UnsolvedMeta = "hint" },  -- (see Diagnostics)
   debug_p = true,                    -- print debug messages
   claude = { enable = true },  -- off by default (see Filling goals with Claude)
+  auto_all = false,                  -- let `\a` outside a goal do nothing instead of searching all goals (default: true)
 }
 ```
 or in Vimscript, `let g:nvim_agda_settings = {'agda': '/usr/local/bin/agda'}`.
@@ -104,7 +105,7 @@ The keys are `<LocalLeader>` mappings (`\` by default) in Agda buffers.
 | r | `:AgdaRefine` | Refine the goal: give its content if it fits, otherwise apply it, or introduce a constructor or lambda in an empty goal |
 | m | `:AgdaElaborateGive` | Elaborate and give: fill the goal with its content, checked and simplified (e.g. `not tt` becomes `ff`) |
 | c | `:AgdaMakeCase` | Case split on the variables in the goal |
-| a | `:AgdaAuto` | Search for a solution of the goal (or of all goals in the file) |
+| a | `:AgdaAuto` | Search for a solution of the goal (or of all goals in the file, unless `auto_all` is false) |
 | k1, k2 | `:AgdaClaude` | Fill the goal with Claude, using Haiku (`k1`) or Sonnet (`k2`); off until enabled, see [Filling goals with Claude](#filling-goals-with-claude) |
 | s | `:AgdaSolve` | Solve the constraints of the goal (or of all goals in the file) |
 | h | `:AgdaHelperFun` | Show the type of a helper function for the goal's content (also copied to the clipboard) |
